@@ -1,0 +1,649 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marks a verified user UID as an SP AI administrator.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "SP AI staff user profile and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["Administrator", "Production", "QA", "Regulatory", "R&D", "Store", "Viewer"] },
+        "departments": { "type": "array" },
+        "active": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "departments", "active", "orgId", "createdAt", "updatedAt"]
+    },
+    "SystemState": {
+      "title": "SystemState",
+      "description": "Atomic BMR counter and system-wide configuration settings.",
+      "type": "object",
+      "properties": {
+        "docType": { "type": "string", "enum": ["counter", "settings"] },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "prefix": { "type": "string", "maxLength": 20 },
+        "digits": { "type": "number" },
+        "lastNumber": { "type": "number" },
+        "aiReadFormulationData": { "type": "boolean" },
+        "idleBatchDays": { "type": "number" },
+        "intermediateIdleDays": { "type": "number" },
+        "expiryAlertDays": { "type": "number" },
+        "inspectionDate": { "type": "string", "maxLength": 30 },
+        "goLiveDate": { "type": "string", "maxLength": 20 },
+        "trialMode": { "type": "boolean" },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "lastBackupIso": { "type": "string", "maxLength": 40 },
+        "lastBackupDisplay": { "type": "string", "maxLength": 40 },
+        "postNov2026ResetDone": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["docType", "orgId", "ownerUid", "updatedBy", "updatedAt"]
+    },
+    "Batch": {
+      "title": "Batch",
+      "description": "Virtual Batch Manufacturing Record header and live status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "bmrNo": { "type": "string", "maxLength": 40 },
+        "productName": { "type": "string", "maxLength": 180 },
+        "dosageForm": { "type": "string", "enum": ["Tablet", "Capsule", "Sachet", "Syrup", "Lotion", "Drops", "Balm"] },
+        "batchSize": { "type": "number" },
+        "batchUnit": { "type": "string", "maxLength": 20 },
+        "unitSize": { "type": "string", "maxLength": 40 },
+        "unitWeightMg": { "type": "number" },
+        "packSize": { "type": "number" },
+        "packConfig": { "type": "string", "maxLength": 80 },
+        "batchNo": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["Active", "Manufactured", "On Hold", "Quarantine", "Intermediate Stock", "Completed", "Void"] },
+        "isTrial": { "type": "boolean" },
+        "currentStageOrder": { "type": "number" },
+        "totalStages": { "type": "number" },
+        "completedStages": { "type": "number" },
+        "progressPercent": { "type": "number" },
+        "idleReason": { "type": "string", "maxLength": 500 },
+        "intermediateLocation": { "type": "string", "maxLength": 120 },
+        "intermediateQty": { "type": "number" },
+        "intermediateUnit": { "type": "string", "maxLength": 30 },
+        "stockSummary": { "type": "object" },
+        "deleted": { "type": "boolean" },
+        "deleteReason": { "type": "string", "maxLength": 500 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdBy": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bmrNo", "productName", "dosageForm", "batchSize", "batchUnit", "batchNo", "status", "totalStages", "completedStages", "progressPercent", "deleted", "orgId", "ownerUid", "createdBy", "createdAt", "updatedAt", "lastActivityAt"]
+    },
+    "BatchStage": {
+      "title": "BatchStage",
+      "description": "Stage execution data and line clearance record for a virtual BMR.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "stageOrder": { "type": "number" },
+        "stageName": { "type": "string", "maxLength": 120 },
+        "stageType": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Completed", "Not Required"] },
+        "lineClearanceDone": { "type": "string", "enum": ["", "Yes", "No"] },
+        "lineClearanceQaBy": { "type": "string", "maxLength": 120 },
+        "lineClearanceDate": { "type": "string", "maxLength": 40 },
+        "lineClearanceTime": { "type": "string", "maxLength": 20 },
+        "stageData": { "type": "object" },
+        "locked": { "type": "boolean" },
+        "completedBy": { "type": "string", "maxLength": 160 },
+        "completedAtIso": { "type": "string", "maxLength": 40 },
+        "completedAtDisplay": { "type": "string", "maxLength": 40 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchId", "stageOrder", "stageName", "status", "locked", "stageData", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "StageCorrection": {
+      "title": "StageCorrection",
+      "description": "Immutable correction entry preserving original value, new value, reason, user, and server timestamp.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "stageId": { "type": "string", "maxLength": 128 },
+        "stageName": { "type": "string", "maxLength": 120 },
+        "field": { "type": "string", "maxLength": 120 },
+        "oldValue": { "type": "string", "maxLength": 500 },
+        "newValue": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchId", "stageId", "stageName", "field", "oldValue", "newValue", "reason", "userEmail", "orgId", "ownerUid", "createdAt"]
+    },
+    "BatchStatusHistory": {
+      "title": "BatchStatusHistory",
+      "description": "Immutable status transition record for a batch.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchId", "fromStatus", "toStatus", "reason", "userEmail", "orgId", "ownerUid", "createdAt"]
+    },
+    "PackingRun": {
+      "title": "PackingRun",
+      "description": "Customer order packing run drawn from Intermediate Stock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "orderRef": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "packConfig": { "type": "string", "maxLength": 120 },
+        "date": { "type": "string", "maxLength": 40 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchId", "orderRef", "quantity", "packConfig", "date", "userEmail", "orgId", "ownerUid", "createdAt"]
+    },
+    "StockEntry": {
+      "title": "StockEntry",
+      "description": "Immutable stock and packing ledger entry for tablet and capsule batches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "entryType": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "maxLength": 40 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "stockType": { "type": "string", "maxLength": 40 },
+        "blisterSize": { "type": "number" },
+        "unitsPerJar": { "type": "number" },
+        "blistersPerCarton": { "type": "number" },
+        "dispatchFormat": { "type": "string", "maxLength": 30 },
+        "deltaDirection": { "type": "number" },
+        "unitsAffected": { "type": "number" },
+        "bulkKgDelta": { "type": "number" },
+        "looseDelta": { "type": "number" },
+        "blisterDelta": { "type": "number" },
+        "jarDelta": { "type": "number" },
+        "cartonDelta": { "type": "number" },
+        "specKey": { "type": "string", "maxLength": 40 },
+        "orderNote": { "type": "string", "maxLength": 300 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "reversedEntryId": { "type": "string", "maxLength": 128 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "batchId", "entryType", "date", "userEmail", "userName", "quantity", "unitsAffected", "orgId", "ownerUid", "createdAt"]
+    },
+    "BmrRegisterEntry": {
+      "title": "BmrRegisterEntry",
+      "description": "Live BMR Register entry or status/OK lock override.",
+      "type": "object",
+      "properties": {
+        "bmrNo": { "type": "string", "maxLength": 40 },
+        "sr": { "type": "number" },
+        "dateDisplay": { "type": "string", "maxLength": 40 },
+        "dateIso": { "type": "string", "maxLength": 20 },
+        "productName": { "type": "string", "maxLength": 180 },
+        "batchNo": { "type": "string", "maxLength": 60 },
+        "batchSize": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "maxLength": 60 },
+        "specialPrice": { "type": "string", "maxLength": 60 },
+        "approvedBy": { "type": "string", "maxLength": 160 },
+        "approvedDate": { "type": "string", "maxLength": 40 },
+        "voidReason": { "type": "string", "maxLength": 500 },
+        "locked": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bmrNo", "sr", "productName", "batchNo", "batchSize", "status", "locked", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "BmrTemplate": {
+      "title": "BmrTemplate",
+      "description": "Onboarded BMR template with confirmed mapping and scaling parameters.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 180 },
+        "dosageForm": { "type": "string", "maxLength": 40 },
+        "batchSize": { "type": "number" },
+        "batchUnit": { "type": "string", "maxLength": 20 },
+        "unitSize": { "type": "number" },
+        "unitSizeUnit": { "type": "string", "maxLength": 20 },
+        "packSize": { "type": "number" },
+        "packConfig": { "type": "string", "maxLength": 100 },
+        "shelfLifeMonths": { "type": "number" },
+        "revision": { "type": "string", "maxLength": 40 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "form7Ref": { "type": "string", "maxLength": 100 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "confirmed": { "type": "boolean" },
+        "ingredients": { "type": "array" },
+        "mismatches": { "type": "array" },
+        "manualReviewItems": { "type": "array" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productName", "dosageForm", "batchSize", "batchUnit", "confirmed", "ingredients", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "MaterialLot": {
+      "title": "MaterialLot",
+      "description": "Raw material lot override or newly received GRN lot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "materialName": { "type": "string", "maxLength": 180 },
+        "category": { "type": "string", "enum": ["API", "Excipient", "Packing Material", "Uncategorized"] },
+        "mfrBatch": { "type": "string", "maxLength": 100 },
+        "manufacturer": { "type": "string", "maxLength": 180 },
+        "supplier": { "type": "string", "maxLength": 180 },
+        "grn": { "type": "string", "maxLength": 80 },
+        "origin": { "type": "string", "maxLength": 80 },
+        "qtyReceived": { "type": "number" },
+        "qtyBalance": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "receivedDate": { "type": "string", "maxLength": 20 },
+        "receivedDisplay": { "type": "string", "maxLength": 40 },
+        "mfgDisplay": { "type": "string", "maxLength": 40 },
+        "expDate": { "type": "string", "maxLength": 40 },
+        "expDisplay": { "type": "string", "maxLength": 40 },
+        "rawDateNote": { "type": "string", "maxLength": 200 },
+        "qcStatus": { "type": "string", "enum": ["Quarantine", "Pass", "Rejected", "Blank", "Not Required", "Sample Not Sent"] },
+        "qcNo": { "type": "string", "maxLength": 80 },
+        "qcDisplay": { "type": "string", "maxLength": 40 },
+        "stockEnded": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "materialName", "category", "grn", "qtyReceived", "qtyBalance", "unit", "qcStatus", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "MaterialTransaction": {
+      "title": "MaterialTransaction",
+      "description": "Immutable dispensing or adjustment transaction linking GRN/QC lots to batches.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "lotId": { "type": "string", "maxLength": 128 },
+        "grn": { "type": "string", "maxLength": 80 },
+        "qcNo": { "type": "string", "maxLength": 80 },
+        "materialName": { "type": "string", "maxLength": 180 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "bmrNo": { "type": "string", "maxLength": 40 },
+        "batchNo": { "type": "string", "maxLength": 60 },
+        "productName": { "type": "string", "maxLength": 180 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 30 },
+        "txType": { "type": "string", "enum": ["Issue", "Return", "Adjustment"] },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "lotId", "grn", "qcNo", "materialName", "batchId", "bmrNo", "quantity", "unit", "txType", "userEmail", "orgId", "ownerUid", "createdAt"]
+    },
+    "RegTask": {
+      "title": "RegTask",
+      "description": "DRAP AMHP Rules 2026 compliance task with Suggested/Accepted workflow.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 220 },
+        "ruleRef": { "type": "string", "maxLength": 100 },
+        "pageRef": { "type": "string", "maxLength": 60 },
+        "evidenceNeeded": { "type": "string", "maxLength": 400 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "owner": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Pending", "In Progress", "Done"] },
+        "acceptanceState": { "type": "string", "enum": ["Suggested", "Accepted", "Rejected"] },
+        "evidenceNotes": { "type": "string", "maxLength": 600 },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "ruleRef", "pageRef", "dueDate", "status", "acceptanceState", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "RndTask": {
+      "title": "RndTask",
+      "description": "R&D personal task or stability study item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "productLink": { "type": "string", "maxLength": 160 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Done"] },
+        "studyType": { "type": "string", "enum": ["Task", "Stability Study", "Formulation Trial"] },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "status", "studyType", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "RndFormulation": {
+      "title": "RndFormulation",
+      "description": "R&D formulation workspace draft or DRAP Form 7 approved master.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 180 },
+        "version": { "type": "string", "maxLength": 30 },
+        "drapApproved": { "type": "boolean" },
+        "form7Ref": { "type": "string", "maxLength": 100 },
+        "dosageForm": { "type": "string", "maxLength": 40 },
+        "perUnitFormula": { "type": "array" },
+        "trialNotes": { "type": "string", "maxLength": 1500 },
+        "stabilityStatus": { "type": "string", "maxLength": 80 },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productName", "version", "drapApproved", "dosageForm", "perUnitFormula", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "QaSop": {
+      "title": "QaSop",
+      "description": "Standard Operating Procedure register entry with version lock.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "sopNumber": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 200 },
+        "department": { "type": "string", "maxLength": 80 },
+        "machineId": { "type": "string", "maxLength": 80 },
+        "machineName": { "type": "string", "maxLength": 140 },
+        "version": { "type": "string", "maxLength": 20 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "reviewDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Draft", "Under review", "Approved"] },
+        "sections": { "type": "array" },
+        "approvedBy": { "type": "string", "maxLength": 160 },
+        "approvedDate": { "type": "string", "maxLength": 40 },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "sopNumber", "title", "department", "version", "status", "sections", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "QaIssue": {
+      "title": "QaIssue",
+      "description": "QA Deviation, Complaint, OOS, or CAPA log record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "issueType": { "type": "string", "enum": ["Deviation", "Complaint", "OOS", "CAPA"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "dateDisplay": { "type": "string", "maxLength": 40 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "impact": { "type": "string", "maxLength": 600 },
+        "rootCause": { "type": "string", "maxLength": 600 },
+        "correctiveAction": { "type": "string", "maxLength": 800 },
+        "capaDraft": { "type": "string", "maxLength": 2000 },
+        "owner": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Open", "Under Investigation", "CAPA Drafted", "Closed"] },
+        "batchRef": { "type": "string", "maxLength": 60 },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "issueType", "title", "dateDisplay", "description", "status", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "Machine": {
+      "title": "Machine",
+      "description": "Manufacturing or QC equipment item linked to SOPs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "department": { "type": "string", "maxLength": 80 },
+        "code": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Operational", "Cleaning", "Maintenance", "Calibration Due"] },
+        "lastCalibration": { "type": "string", "maxLength": 40 },
+        "nextCalibration": { "type": "string", "maxLength": 40 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "department", "code", "status", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "ProductionTask": {
+      "title": "ProductionTask",
+      "description": "Daily Production Task Manager item.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 220 },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "bmrNo": { "type": "string", "maxLength": 40 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Pending", "Done"] },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "dueDate", "status", "deleted", "orgId", "ownerUid", "createdAt", "updatedAt"]
+    },
+    "UploadedDocument": {
+      "title": "UploadedDocument",
+      "description": "Controlled regulatory, pharmacopoeia, Form 7, or SOP format document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "docType": { "type": "string", "enum": ["DRAP Rule", "Form 7", "SOP Format", "Pharmacopoeia", "Guideline", "Production History"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "version": { "type": "string", "maxLength": 40 },
+        "dateDisplay": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "passages": { "type": "array" },
+        "uploadedBy": { "type": "string", "maxLength": 160 },
+        "deleted": { "type": "boolean" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "docType", "title", "version", "fileName", "passages", "deleted", "orgId", "ownerUid", "createdAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "SP AI Assistant prompt and grounded response per department.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "department": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "text": { "type": "string", "maxLength": 8000 },
+        "model": { "type": "string", "maxLength": 80 },
+        "sources": { "type": "array" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "department", "role", "text", "model", "orgId", "ownerUid", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable GxP audit trail entry recording every create, change, approval, and generation action.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "tableName": { "type": "string", "maxLength": 60 },
+        "recordId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 60 },
+        "oldValue": { "type": "string", "maxLength": 1000 },
+        "newValue": { "type": "string", "maxLength": 1000 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tableName", "recordId", "action", "userEmail", "orgId", "ownerUid", "createdAt"]
+    },
+    "StageConfig": {
+      "title": "StageConfig",
+      "description": "Editable stage and field configuration per dosage form.",
+      "type": "object",
+      "properties": {
+        "dosageForm": { "type": "string", "maxLength": 40 },
+        "stages": { "type": "array" },
+        "orgId": { "type": "string", "maxLength": 32 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dosageForm", "stages", "orgId", "ownerUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Verified administrator markers."
+    },
+    "/profiles/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC role mappings."
+    },
+    "/system_state/{docId}": {
+      "schema": { "$ref": "#/entities/SystemState" },
+      "description": "Atomic BMR counter and system settings."
+    },
+    "/batches/{batchId}": {
+      "schema": { "$ref": "#/entities/Batch" },
+      "description": "Virtual BMR batches."
+    },
+    "/batches/{batchId}/stages/{stageId}": {
+      "schema": { "$ref": "#/entities/BatchStage" },
+      "description": "Stage records inside a batch."
+    },
+    "/batches/{batchId}/corrections/{corrId}": {
+      "schema": { "$ref": "#/entities/StageCorrection" },
+      "description": "Locked stage correction entries."
+    },
+    "/batches/{batchId}/status_history/{histId}": {
+      "schema": { "$ref": "#/entities/BatchStatusHistory" },
+      "description": "Immutable batch status changes."
+    },
+    "/batches/{batchId}/packing_runs/{runId}": {
+      "schema": { "$ref": "#/entities/PackingRun" },
+      "description": "Customer order packing runs from intermediate stock."
+    },
+    "/batches/{batchId}/stock_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/StockEntry" },
+      "description": "Immutable stock and packing ledger entries for tablets and capsules."
+    },
+    "/bmr_register/{bmrNo}": {
+      "schema": { "$ref": "#/entities/BmrRegisterEntry" },
+      "description": "BMR Register entries and OK approvals."
+    },
+    "/bmr_templates/{templateId}": {
+      "schema": { "$ref": "#/entities/BmrTemplate" },
+      "description": "Onboarded BMR Word templates."
+    },
+    "/material_lots/{lotId}": {
+      "schema": { "$ref": "#/entities/MaterialLot" },
+      "description": "Raw material lots overrides and additions."
+    },
+    "/material_transactions/{txId}": {
+      "schema": { "$ref": "#/entities/MaterialTransaction" },
+      "description": "Dispensing and stock adjustment transactions."
+    },
+    "/reg_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/RegTask" },
+      "description": "DRAP AMHP Rules 2026 compliance tasks."
+    },
+    "/rnd_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/RndTask" },
+      "description": "R&D tasks and stability studies."
+    },
+    "/rnd_formulations/{formId}": {
+      "schema": { "$ref": "#/entities/RndFormulation" },
+      "description": "R&D formulations and Form 7 masters."
+    },
+    "/qa_sops/{sopId}": {
+      "schema": { "$ref": "#/entities/QaSop" },
+      "description": "SOP register and versioned content."
+    },
+    "/qa_issues/{issueId}": {
+      "schema": { "$ref": "#/entities/QaIssue" },
+      "description": "QA Deviation, Complaint, OOS, and CAPA records."
+    },
+    "/machines/{machineId}": {
+      "schema": { "$ref": "#/entities/Machine" },
+      "description": "Facility machinery linked to SOPs."
+    },
+    "/production_tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/ProductionTask" },
+      "description": "Daily Production Task Manager items."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/UploadedDocument" },
+      "description": "Uploaded regulatory and controlled documents."
+    },
+    "/ai_messages/{msgId}": {
+      "schema": { "$ref": "#/entities/AiMessage" },
+      "description": "SP AI Assistant messages per department."
+    },
+    "/audit_log/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable GxP audit trail."
+    },
+    "/stage_configs/{dosageForm}": {
+      "schema": { "$ref": "#/entities/StageConfig" },
+      "description": "Editable stage definitions per dosage form."
+    }
+  }
+}

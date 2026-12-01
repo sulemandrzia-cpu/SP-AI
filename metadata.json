@@ -1,0 +1,6 @@
+{
+  "name": "SP AI — Sindhco Production AI",
+  "description": "Integrated pharmaceutical and nutraceutical manufacturing, virtual BMR, raw materials store, DRAP AMHP Rules 2026 regulatory planner, R&D, and QA workspace for Sindhco Nutraceuticals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

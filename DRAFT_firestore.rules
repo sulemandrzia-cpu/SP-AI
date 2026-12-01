@@ -1,0 +1,757 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerEmail() {
+      return isVerified() && request.auth.token.email.lower() == 'sulemandrzia@gmail.com';
+    }
+
+    function isAdmin() {
+      return isOwnerEmail() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOrgResource(data) {
+      return data.orgId == 'sindhco' && (isOwnerEmail() || data.ownerUid == request.auth.uid);
+    }
+
+    function hasValidOrgOwnership(data) {
+      return data.orgId == 'sindhco'
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && (data.ownerUid == request.auth.uid || isAdmin());
+    }
+
+    function isAuthorizedStaff() {
+      return isOwnerEmail()
+        || (isVerified() && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.active == true);
+    }
+
+    function isProductionOrAdmin() {
+      return isAdmin()
+        || (isAuthorizedStaff()
+            && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role == 'Production');
+    }
+
+    // Connection validation probe
+    match /test/{docId} {
+      allow get: if isSignedIn() && docId == 'connection';
+    }
+
+    // Admins
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 200
+        && data.createdAt == request.time;
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || (isVerified() && uid == request.auth.uid));
+      allow list: if isOwnerEmail();
+      allow create: if isValidId(uid) && isAdmin() && isValidAdminMarker(incoming()) && incoming().uid == uid;
+      allow update, delete: if false;
+    }
+
+    // User Profiles (PII Isolated)
+    function isValidProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'departments', 'active', 'orgId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'role', 'departments', 'active', 'orgId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['Administrator', 'Production', 'QA', 'Regulatory', 'R&D', 'Store', 'Viewer']
+        && data.departments is list && data.departments.size() <= 12
+        && (data.departments.size() == 0 || data.departments[0] is string)
+        && data.active is bool
+        && data.orgId == 'sindhco'
+        && data.updatedAt == request.time;
+    }
+
+    match /profiles/{uid} {
+      allow get: if isValidId(uid) && isVerified() && (uid == request.auth.uid || isAdmin());
+      allow list: if isOwnerEmail();
+      allow create: if isValidId(uid)
+        && isVerified()
+        && isValidProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && (isAdmin() || (uid == request.auth.uid && incoming().role == 'Viewer' && incoming().active == true));
+      allow update: if isValidId(uid)
+        && isVerified()
+        && isValidProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().orgId == existing().orgId
+        && (
+          isAdmin() ||
+          (uid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // System State (Atomic BMR Counter & Settings)
+    function isValidSystemState(data) {
+      return data.keys().hasAll(['docType', 'orgId', 'ownerUid', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['docType', 'orgId', 'ownerUid', 'prefix', 'digits', 'lastNumber', 'aiReadFormulationData', 'idleBatchDays', 'intermediateIdleDays', 'expiryAlertDays', 'inspectionDate', 'goLiveDate', 'trialMode', 'theme', 'lastBackupIso', 'lastBackupDisplay', 'postNov2026ResetDone', 'updatedBy', 'updatedAt'])
+        && data.docType in ['counter', 'settings']
+        && hasValidOrgOwnership(data)
+        && data.updatedBy is string && data.updatedBy.size() <= 200
+        && data.updatedAt == request.time
+        && (!('prefix' in data) || (data.prefix is string && data.prefix.size() <= 20))
+        && (!('digits' in data) || (data.digits is number && data.digits >= 1 && data.digits <= 12))
+        && (!('lastNumber' in data) || (data.lastNumber is number && data.lastNumber >= 0))
+        && (!('aiReadFormulationData' in data) || data.aiReadFormulationData is bool)
+        && (!('idleBatchDays' in data) || (data.idleBatchDays is number && data.idleBatchDays >= 1))
+        && (!('intermediateIdleDays' in data) || (data.intermediateIdleDays is number && data.intermediateIdleDays >= 1))
+        && (!('expiryAlertDays' in data) || (data.expiryAlertDays is number && data.expiryAlertDays >= 1))
+        && (!('inspectionDate' in data) || (data.inspectionDate is string && data.inspectionDate.size() <= 30))
+        && (!('goLiveDate' in data) || (data.goLiveDate is string && data.goLiveDate.size() <= 20))
+        && (!('trialMode' in data) || data.trialMode is bool)
+        && (!('theme' in data) || data.theme in ['light', 'dark'])
+        && (!('lastBackupIso' in data) || (data.lastBackupIso is string && data.lastBackupIso.size() <= 40))
+        && (!('lastBackupDisplay' in data) || (data.lastBackupDisplay is string && data.lastBackupDisplay.size() <= 40))
+        && (!('postNov2026ResetDone' in data) || data.postNov2026ResetDone is bool);
+    }
+
+    match /system_state/{docId} {
+      allow get: if isValidId(docId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(docId) && isAuthorizedStaff() && isValidSystemState(incoming());
+      allow update: if isValidId(docId) && isAuthorizedStaff() && isValidSystemState(incoming())
+        && incoming().docType == existing().docType
+        && incoming().orgId == existing().orgId
+        && (
+          isAdmin() ||
+          (existing().docType == 'counter' && isProductionOrAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['lastNumber', 'updatedBy', 'updatedAt']) && incoming().lastNumber >= existing().lastNumber)
+        );
+      allow delete: if false;
+    }
+
+    // Batches (Virtual BMR)
+    function isValidBatch(data) {
+      return data.keys().hasAll(['id', 'bmrNo', 'productName', 'dosageForm', 'batchSize', 'batchUnit', 'batchNo', 'status', 'totalStages', 'completedStages', 'progressPercent', 'deleted', 'orgId', 'ownerUid', 'createdBy', 'createdAt', 'updatedAt', 'lastActivityAt'])
+        && data.keys().hasOnly(['id', 'bmrNo', 'productName', 'dosageForm', 'batchSize', 'batchUnit', 'unitSize', 'unitWeightMg', 'packSize', 'packConfig', 'batchNo', 'status', 'isTrial', 'currentStageOrder', 'totalStages', 'completedStages', 'progressPercent', 'idleReason', 'intermediateLocation', 'intermediateQty', 'intermediateUnit', 'stockSummary', 'deleted', 'deleteReason', 'orgId', 'ownerUid', 'createdBy', 'createdAt', 'updatedAt', 'lastActivityAt'])
+        && isValidId(data.id)
+        && data.bmrNo is string && data.bmrNo.size() >= 1 && data.bmrNo.size() <= 40
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 180
+        && data.dosageForm in ['Tablet', 'Capsule', 'Sachet', 'Syrup', 'Lotion', 'Drops', 'Balm']
+        && data.batchSize is number && data.batchSize > 0
+        && data.batchUnit is string && data.batchUnit.size() >= 1 && data.batchUnit.size() <= 20
+        && data.batchNo is string && data.batchNo.size() >= 1 && data.batchNo.size() <= 60
+        && data.status in ['Active', 'Manufactured', 'On Hold', 'Quarantine', 'Intermediate Stock', 'Completed', 'Void']
+        && data.totalStages is number && data.totalStages >= 1 && data.totalStages <= 20
+        && data.completedStages is number && data.completedStages >= 0
+        && data.progressPercent is number && data.progressPercent >= 0 && data.progressPercent <= 100
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.createdBy is string && data.createdBy.size() <= 200
+        && data.updatedAt == request.time
+        && (!('unitSize' in data) || (data.unitSize is string && data.unitSize.size() <= 40))
+        && (!('unitWeightMg' in data) || (data.unitWeightMg is number && data.unitWeightMg >= 0))
+        && (!('packSize' in data) || data.packSize is number)
+        && (!('packConfig' in data) || (data.packConfig is string && data.packConfig.size() <= 80))
+        && (!('isTrial' in data) || data.isTrial is bool)
+        && (!('currentStageOrder' in data) || data.currentStageOrder is number)
+        && (!('idleReason' in data) || (data.idleReason is string && data.idleReason.size() <= 500))
+        && (!('intermediateLocation' in data) || (data.intermediateLocation is string && data.intermediateLocation.size() <= 120))
+        && (!('intermediateQty' in data) || data.intermediateQty is number)
+        && (!('intermediateUnit' in data) || (data.intermediateUnit is string && data.intermediateUnit.size() <= 30))
+        && (!('stockSummary' in data) || data.stockSummary is map)
+        && (!('deleteReason' in data) || (data.deleteReason is string && data.deleteReason.size() <= 500));
+    }
+
+    match /batches/{batchId} {
+      allow get: if isValidId(batchId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(batchId) && isProductionOrAdmin() && isValidBatch(incoming())
+        && incoming().id == batchId
+        && incoming().createdAt == request.time
+        && incoming().lastActivityAt == request.time;
+      allow update: if isValidId(batchId) && isProductionOrAdmin() && isValidBatch(incoming())
+        && incoming().id == existing().id
+        && incoming().bmrNo == existing().bmrNo
+        && incoming().createdAt == existing().createdAt
+        && incoming().createdBy == existing().createdBy
+        && incoming().orgId == existing().orgId
+        && (
+          isAdmin() ||
+          (existing().status != 'Completed' && existing().status != 'Void' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStageOrder', 'completedStages', 'progressPercent', 'idleReason', 'intermediateLocation', 'intermediateQty', 'intermediateUnit', 'unitWeightMg', 'stockSummary', 'updatedAt', 'lastActivityAt']))
+        );
+      allow delete: if isValidId(batchId) && isAdmin() && existing().isTrial == true;
+
+      // Batch Stages
+      function isValidStage(data) {
+        return data.keys().hasAll(['id', 'batchId', 'stageOrder', 'stageName', 'status', 'locked', 'stageData', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['id', 'batchId', 'stageOrder', 'stageName', 'stageType', 'status', 'lineClearanceDone', 'lineClearanceQaBy', 'lineClearanceDate', 'lineClearanceTime', 'stageData', 'locked', 'completedBy', 'completedAtIso', 'completedAtDisplay', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+          && isValidId(data.id)
+          && isValidId(data.batchId)
+          && data.stageOrder is number && data.stageOrder >= 1 && data.stageOrder <= 20
+          && data.stageName is string && data.stageName.size() >= 1 && data.stageName.size() <= 120
+          && (!('stageType' in data) || (data.stageType is string && data.stageType.size() <= 40))
+          && data.status in ['Pending', 'In Progress', 'Completed', 'Not Required']
+          && data.locked is bool
+          && data.stageData is map
+          && hasValidOrgOwnership(data)
+          && data.updatedAt == request.time
+          && (!('lineClearanceDone' in data) || data.lineClearanceDone in ['', 'Yes', 'No'])
+          && (!('lineClearanceQaBy' in data) || (data.lineClearanceQaBy is string && data.lineClearanceQaBy.size() <= 120))
+          && (!('lineClearanceDate' in data) || (data.lineClearanceDate is string && data.lineClearanceDate.size() <= 40))
+          && (!('lineClearanceTime' in data) || (data.lineClearanceTime is string && data.lineClearanceTime.size() <= 20))
+          && (!('completedBy' in data) || (data.completedBy is string && data.completedBy.size() <= 160))
+          && (!('completedAtIso' in data) || (data.completedAtIso is string && data.completedAtIso.size() <= 40))
+          && (!('completedAtDisplay' in data) || (data.completedAtDisplay is string && data.completedAtDisplay.size() <= 40));
+      }
+
+      match /stages/{stageId} {
+        allow get: if isValidId(batchId) && isValidId(stageId) && isAuthorizedStaff() && exists(/databases/$(database)/documents/batches/$(batchId));
+        allow list: if isValidId(batchId) && isOrgResource(existing());
+        allow create: if isValidId(batchId) && isValidId(stageId) && isProductionOrAdmin()
+          && existsAfter(/databases/$(database)/documents/batches/$(batchId))
+          && isValidStage(incoming())
+          && incoming().id == stageId
+          && incoming().batchId == batchId
+          && incoming().createdAt == request.time;
+        allow update: if isValidId(batchId) && isValidId(stageId) && isProductionOrAdmin()
+          && isValidStage(incoming())
+          && incoming().id == existing().id
+          && incoming().batchId == existing().batchId
+          && incoming().createdAt == existing().createdAt
+          && (existing().locked == false || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'stageType', 'lineClearanceDone', 'lineClearanceQaBy', 'lineClearanceDate', 'lineClearanceTime', 'stageData', 'locked', 'completedBy', 'completedAtIso', 'completedAtDisplay', 'updatedAt']);
+        allow delete: if isValidId(batchId) && isValidId(stageId) && isAdmin()
+          && get(/databases/$(database)/documents/batches/$(batchId)).data.isTrial == true;
+      }
+
+      // Immutable Corrections
+      function isValidCorrection(data) {
+        return data.keys().hasAll(['id', 'batchId', 'stageId', 'stageName', 'field', 'oldValue', 'newValue', 'reason', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && data.keys().hasOnly(['id', 'batchId', 'stageId', 'stageName', 'field', 'oldValue', 'newValue', 'reason', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && isValidId(data.id)
+          && data.batchId == batchId
+          && isValidId(data.stageId)
+          && data.stageName is string && data.stageName.size() <= 120
+          && data.field is string && data.field.size() <= 120
+          && data.oldValue is string && data.oldValue.size() <= 500
+          && data.newValue is string && data.newValue.size() <= 500
+          && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+          && data.userEmail is string && data.userEmail.size() <= 200
+          && hasValidOrgOwnership(data)
+          && data.createdAt == request.time;
+      }
+
+      match /corrections/{corrId} {
+        allow get: if isValidId(batchId) && isValidId(corrId) && isAuthorizedStaff();
+        allow list: if isValidId(batchId) && isOrgResource(existing());
+        allow create: if isValidId(batchId) && isValidId(corrId) && isProductionOrAdmin()
+          && existsAfter(/databases/$(database)/documents/batches/$(batchId))
+          && isValidCorrection(incoming()) && incoming().id == corrId;
+        allow update: if false;
+        allow delete: if isValidId(batchId) && isValidId(corrId) && isAdmin()
+          && get(/databases/$(database)/documents/batches/$(batchId)).data.isTrial == true;
+      }
+
+      // Immutable Status History
+      function isValidStatusHistory(data) {
+        return data.keys().hasAll(['id', 'batchId', 'fromStatus', 'toStatus', 'reason', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && data.keys().hasOnly(['id', 'batchId', 'fromStatus', 'toStatus', 'reason', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && isValidId(data.id)
+          && data.batchId == batchId
+          && data.fromStatus is string && data.fromStatus.size() <= 40
+          && data.toStatus is string && data.toStatus.size() <= 40
+          && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 500
+          && data.userEmail is string && data.userEmail.size() <= 200
+          && hasValidOrgOwnership(data)
+          && data.createdAt == request.time;
+      }
+
+      match /status_history/{histId} {
+        allow get: if isValidId(batchId) && isValidId(histId) && isAuthorizedStaff();
+        allow list: if isValidId(batchId) && isOrgResource(existing());
+        allow create: if isValidId(batchId) && isValidId(histId) && isProductionOrAdmin()
+          && existsAfter(/databases/$(database)/documents/batches/$(batchId))
+          && isValidStatusHistory(incoming()) && incoming().id == histId;
+        allow update: if false;
+        allow delete: if isValidId(batchId) && isValidId(histId) && isAdmin()
+          && get(/databases/$(database)/documents/batches/$(batchId)).data.isTrial == true;
+      }
+
+      // Packing Runs
+      function isValidPackingRun(data) {
+        return data.keys().hasAll(['id', 'batchId', 'orderRef', 'quantity', 'packConfig', 'date', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && data.keys().hasOnly(['id', 'batchId', 'orderRef', 'quantity', 'packConfig', 'date', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+          && isValidId(data.id)
+          && data.batchId == batchId
+          && data.orderRef is string && data.orderRef.size() >= 1 && data.orderRef.size() <= 120
+          && data.quantity is number && data.quantity > 0
+          && data.packConfig is string && data.packConfig.size() <= 120
+          && data.date is string && data.date.size() <= 40
+          && data.userEmail is string && data.userEmail.size() <= 200
+          && hasValidOrgOwnership(data)
+          && data.createdAt == request.time;
+      }
+
+      match /packing_runs/{runId} {
+        allow get: if isValidId(batchId) && isValidId(runId) && isAuthorizedStaff();
+        allow list: if isValidId(batchId) && isOrgResource(existing());
+        allow create: if isValidId(batchId) && isValidId(runId) && isProductionOrAdmin()
+          && existsAfter(/databases/$(database)/documents/batches/$(batchId))
+          && isValidPackingRun(incoming()) && incoming().id == runId;
+        allow update: if false;
+        allow delete: if isValidId(batchId) && isValidId(runId) && isAdmin()
+          && get(/databases/$(database)/documents/batches/$(batchId)).data.isTrial == true;
+      }
+
+      // Immutable Stock & Packing Ledger Entries (Tablets & Capsules)
+      function isValidStockEntry(data) {
+        return data.keys().hasAll(['id', 'batchId', 'entryType', 'date', 'userEmail', 'userName', 'quantity', 'unitsAffected', 'orgId', 'ownerUid', 'createdAt'])
+          && data.keys().hasOnly(['id', 'batchId', 'entryType', 'date', 'userEmail', 'userName', 'quantity', 'stockType', 'blisterSize', 'unitsPerJar', 'blistersPerCarton', 'dispatchFormat', 'deltaDirection', 'unitsAffected', 'bulkKgDelta', 'looseDelta', 'blisterDelta', 'jarDelta', 'cartonDelta', 'specKey', 'orderNote', 'reason', 'reversedEntryId', 'orgId', 'ownerUid', 'createdAt'])
+          && isValidId(data.id)
+          && data.batchId == batchId
+          && data.entryType in ['initial_bulk', 'capsule_fill_run', 'initial_loose', 'pack_blisters_stock', 'pack_jars_stock', 'pack_cartons_from_blisters', 'pack_and_dispatch', 'dispatch_packed', 'wastage', 'correction', 'reversal']
+          && data.date is string && data.date.size() >= 1 && data.date.size() <= 40
+          && data.userEmail is string && data.userEmail.size() <= 200
+          && data.userName is string && data.userName.size() <= 120
+          && data.quantity is number && data.quantity > 0
+          && data.unitsAffected is number && data.unitsAffected >= 0
+          && (!('stockType' in data) || data.stockType in ['bulkPowderKg', 'looseUnits', 'blisters', 'jars', 'unitCartons'])
+          && (!('blisterSize' in data) || data.blisterSize is number)
+          && (!('unitsPerJar' in data) || data.unitsPerJar is number)
+          && (!('blistersPerCarton' in data) || data.blistersPerCarton is number)
+          && (!('dispatchFormat' in data) || data.dispatchFormat in ['jars', 'blisters', 'unitCartons', 'looseUnits'])
+          && (!('deltaDirection' in data) || data.deltaDirection in [1, -1])
+          && (!('bulkKgDelta' in data) || data.bulkKgDelta is number)
+          && (!('looseDelta' in data) || data.looseDelta is number)
+          && (!('blisterDelta' in data) || data.blisterDelta is number)
+          && (!('jarDelta' in data) || data.jarDelta is number)
+          && (!('cartonDelta' in data) || data.cartonDelta is number)
+          && (!('specKey' in data) || (data.specKey is string && data.specKey.size() <= 40))
+          && (!('orderNote' in data) || (data.orderNote is string && data.orderNote.size() <= 300))
+          && (!('reason' in data) || (data.reason is string && data.reason.size() <= 500))
+          && (!('reversedEntryId' in data) || (data.reversedEntryId is string && data.reversedEntryId.size() <= 128))
+          && hasValidOrgOwnership(data)
+          && data.createdAt == request.time;
+      }
+
+      match /stock_entries/{entryId} {
+        allow get: if isValidId(batchId) && isValidId(entryId) && isAuthorizedStaff();
+        allow list: if isValidId(batchId) && isOrgResource(existing());
+        allow create: if isValidId(batchId) && isValidId(entryId) && isProductionOrAdmin()
+          && existsAfter(/databases/$(database)/documents/batches/$(batchId))
+          && isValidStockEntry(incoming()) && incoming().id == entryId;
+        allow update: if false;
+        allow delete: if isValidId(batchId) && isValidId(entryId) && isAdmin()
+          && get(/databases/$(database)/documents/batches/$(batchId)).data.isTrial == true;
+      }
+    }
+
+    // BMR Register
+    function isValidRegisterEntry(data) {
+      return data.keys().hasAll(['bmrNo', 'sr', 'productName', 'batchNo', 'batchSize', 'status', 'locked', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bmrNo', 'sr', 'dateDisplay', 'dateIso', 'productName', 'batchNo', 'batchSize', 'status', 'specialPrice', 'approvedBy', 'approvedDate', 'voidReason', 'locked', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.bmrNo)
+        && data.sr is number && data.sr >= 1
+        && data.productName is string && data.productName.size() <= 180
+        && data.batchNo is string && data.batchNo.size() <= 60
+        && data.batchSize is string && data.batchSize.size() <= 60
+        && data.status is string && data.status.size() <= 60
+        && data.locked is bool
+        && (!('deleted' in data) || data.deleted is bool)
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time
+        && (!('dateDisplay' in data) || (data.dateDisplay is string && data.dateDisplay.size() <= 40))
+        && (!('dateIso' in data) || (data.dateIso is string && data.dateIso.size() <= 20))
+        && (!('specialPrice' in data) || (data.specialPrice is string && data.specialPrice.size() <= 60))
+        && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 160))
+        && (!('approvedDate' in data) || (data.approvedDate is string && data.approvedDate.size() <= 40))
+        && (!('voidReason' in data) || (data.voidReason is string && data.voidReason.size() <= 500));
+    }
+
+    match /bmr_register/{bmrNo} {
+      allow get: if isValidId(bmrNo) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(bmrNo) && isAuthorizedStaff() && isValidRegisterEntry(incoming())
+        && incoming().bmrNo == bmrNo && incoming().createdAt == request.time;
+      allow update: if isValidId(bmrNo) && isAuthorizedStaff() && isValidRegisterEntry(incoming())
+        && incoming().bmrNo == existing().bmrNo
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (existing().locked == false && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedBy', 'approvedDate', 'voidReason', 'locked', 'updatedAt']))
+          || (isProductionOrAdmin() && existing().locked == false && existing().productName == '' && existing().dateDisplay == '' && incoming().diff(existing()).affectedKeys().hasOnly(['dateDisplay', 'dateIso', 'productName', 'batchNo', 'batchSize', 'status', 'updatedAt']))
+        );
+      allow delete: if isValidId(bmrNo) && isAdmin();
+    }
+
+    // BMR Templates
+    function isValidBmrTemplate(data) {
+      return data.keys().hasAll(['id', 'productName', 'dosageForm', 'batchSize', 'batchUnit', 'confirmed', 'ingredients', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'productName', 'dosageForm', 'batchSize', 'batchUnit', 'unitSize', 'unitSizeUnit', 'packSize', 'packConfig', 'shelfLifeMonths', 'revision', 'effectiveDate', 'form7Ref', 'fileName', 'confirmed', 'ingredients', 'mismatches', 'manualReviewItems', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 180
+        && data.dosageForm is string && data.dosageForm.size() <= 40
+        && data.batchSize is number && data.batchSize > 0
+        && data.batchUnit is string && data.batchUnit.size() <= 20
+        && data.confirmed is bool
+        && data.ingredients is list && data.ingredients.size() <= 80
+        && (data.ingredients.size() == 0 || data.ingredients[0] is map)
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /bmr_templates/{templateId} {
+      allow get: if isValidId(templateId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(templateId) && isAuthorizedStaff() && isValidBmrTemplate(incoming())
+        && incoming().id == templateId && incoming().createdAt == request.time;
+      allow update: if isValidId(templateId) && isAuthorizedStaff() && isValidBmrTemplate(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['confirmed', 'ingredients', 'mismatches', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    // Material Lots & Transactions
+    function isValidMaterialLot(data) {
+      return data.keys().hasAll(['id', 'materialName', 'category', 'grn', 'qtyReceived', 'qtyBalance', 'unit', 'qcStatus', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'materialName', 'category', 'mfrBatch', 'manufacturer', 'supplier', 'grn', 'origin', 'qtyReceived', 'qtyBalance', 'unit', 'receivedDate', 'receivedDisplay', 'mfgDisplay', 'expDate', 'expDisplay', 'rawDateNote', 'qcStatus', 'qcNo', 'qcDisplay', 'stockEnded', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.materialName is string && data.materialName.size() >= 1 && data.materialName.size() <= 180
+        && data.category in ['API', 'Excipient', 'Packing Material', 'Uncategorized']
+        && data.grn is string && data.grn.size() >= 1 && data.grn.size() <= 80
+        && data.qtyReceived is number && data.qtyReceived >= 0
+        && data.qtyBalance is number && data.qtyBalance >= 0
+        && data.unit is string && data.unit.size() <= 30
+        && (!('receivedDate' in data) || (data.receivedDate is string && data.receivedDate.size() <= 20))
+        && (!('receivedDisplay' in data) || (data.receivedDisplay is string && data.receivedDisplay.size() <= 40))
+        && data.qcStatus in ['Quarantine', 'Pass', 'Rejected', 'Blank', 'Not Required', 'Sample Not Sent']
+        && (!('stockEnded' in data) || data.stockEnded is bool)
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /material_lots/{lotId} {
+      allow get: if isValidId(lotId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(lotId) && isAuthorizedStaff() && isValidMaterialLot(incoming())
+        && incoming().id == lotId && incoming().createdAt == request.time;
+      allow update: if isValidId(lotId) && isAuthorizedStaff() && isValidMaterialLot(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['materialName', 'category', 'mfrBatch', 'manufacturer', 'supplier', 'grn', 'origin', 'qtyReceived', 'qtyBalance', 'unit', 'receivedDate', 'receivedDisplay', 'mfgDisplay', 'expDate', 'expDisplay', 'rawDateNote', 'qcStatus', 'qcNo', 'qcDisplay', 'stockEnded', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    function isValidMaterialTx(data) {
+      return data.keys().hasAll(['id', 'lotId', 'grn', 'qcNo', 'materialName', 'batchId', 'bmrNo', 'quantity', 'unit', 'txType', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'lotId', 'grn', 'qcNo', 'materialName', 'batchId', 'bmrNo', 'batchNo', 'productName', 'quantity', 'unit', 'txType', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.lotId)
+        && data.grn is string && data.grn.size() <= 80
+        && data.qcNo is string && data.qcNo.size() <= 80
+        && data.materialName is string && data.materialName.size() <= 180
+        && isValidId(data.batchId)
+        && data.bmrNo is string && data.bmrNo.size() <= 40
+        && data.quantity is number && data.quantity > 0
+        && data.unit is string && data.unit.size() <= 30
+        && data.txType in ['Issue', 'Return', 'Adjustment']
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && hasValidOrgOwnership(data)
+        && data.createdAt == request.time;
+    }
+
+    match /material_transactions/{txId} {
+      allow get: if isValidId(txId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(txId) && isAuthorizedStaff() && isValidMaterialTx(incoming()) && incoming().id == txId;
+      allow update: if false;
+      allow delete: if isValidId(txId) && isAdmin() && existing().bmrNo.matches('^TRIAL-.*');
+    }
+
+    // Regulatory Tasks
+    function isValidRegTask(data) {
+      return data.keys().hasAll(['id', 'title', 'ruleRef', 'pageRef', 'dueDate', 'status', 'acceptanceState', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'ruleRef', 'pageRef', 'evidenceNeeded', 'dueDate', 'owner', 'status', 'acceptanceState', 'evidenceNotes', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 220
+        && data.ruleRef is string && data.ruleRef.size() <= 100
+        && data.pageRef is string && data.pageRef.size() <= 60
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && data.status in ['Pending', 'In Progress', 'Done']
+        && data.acceptanceState in ['Suggested', 'Accepted', 'Rejected']
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /reg_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(taskId) && isAuthorizedStaff() && isValidRegTask(incoming())
+        && incoming().id == taskId && incoming().createdAt == request.time;
+      allow update: if isValidId(taskId) && isAuthorizedStaff() && isValidRegTask(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'owner', 'status', 'acceptanceState', 'evidenceNotes', 'deleted', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    // R&D Tasks & Formulations
+    function isValidRndTask(data) {
+      return data.keys().hasAll(['id', 'title', 'status', 'studyType', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'notes', 'productLink', 'dueDate', 'status', 'studyType', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.status in ['Open', 'In Progress', 'Done']
+        && data.studyType in ['Task', 'Stability Study', 'Formulation Trial']
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /rnd_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(taskId) && isAuthorizedStaff() && isValidRndTask(incoming())
+        && incoming().id == taskId && incoming().createdAt == request.time;
+      allow update: if isValidId(taskId) && isAuthorizedStaff() && isValidRndTask(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['title', 'notes', 'productLink', 'dueDate', 'status', 'deleted', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    function isValidRndFormulation(data) {
+      return data.keys().hasAll(['id', 'productName', 'version', 'drapApproved', 'dosageForm', 'perUnitFormula', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'productName', 'version', 'drapApproved', 'form7Ref', 'dosageForm', 'perUnitFormula', 'trialNotes', 'stabilityStatus', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 180
+        && data.version is string && data.version.size() <= 30
+        && data.drapApproved is bool
+        && data.dosageForm is string && data.dosageForm.size() <= 40
+        && data.perUnitFormula is list && data.perUnitFormula.size() <= 60
+        && (data.perUnitFormula.size() == 0 || data.perUnitFormula[0] is map)
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /rnd_formulations/{formId} {
+      allow get: if isValidId(formId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(formId) && isAuthorizedStaff() && isValidRndFormulation(incoming())
+        && incoming().id == formId && incoming().createdAt == request.time;
+      allow update: if isValidId(formId) && isAuthorizedStaff() && isValidRndFormulation(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['version', 'perUnitFormula', 'trialNotes', 'stabilityStatus', 'deleted', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    // QA SOPs, Issues, Machines
+    function isValidQaSop(data) {
+      return data.keys().hasAll(['id', 'sopNumber', 'title', 'department', 'version', 'status', 'sections', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'sopNumber', 'title', 'department', 'machineId', 'machineName', 'version', 'effectiveDate', 'reviewDate', 'status', 'sections', 'approvedBy', 'approvedDate', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.sopNumber is string && data.sopNumber.size() >= 1 && data.sopNumber.size() <= 60
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.department is string && data.department.size() <= 80
+        && data.version is string && data.version.size() <= 20
+        && data.status in ['Draft', 'Under review', 'Approved']
+        && data.sections is list && data.sections.size() <= 30
+        && (data.sections.size() == 0 || data.sections[0] is map)
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /qa_sops/{sopId} {
+      allow get: if isValidId(sopId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(sopId) && isAuthorizedStaff() && isValidQaSop(incoming())
+        && incoming().id == sopId && incoming().createdAt == request.time;
+      allow update: if isValidId(sopId) && isAuthorizedStaff() && isValidQaSop(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (existing().status != 'Approved' && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'department', 'machineId', 'machineName', 'effectiveDate', 'reviewDate', 'status', 'sections', 'approvedBy', 'approvedDate', 'deleted', 'updatedAt'])));
+      allow delete: if false;
+    }
+
+    function isValidQaIssue(data) {
+      return data.keys().hasAll(['id', 'issueType', 'title', 'dateDisplay', 'description', 'status', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'issueType', 'title', 'dateDisplay', 'description', 'impact', 'rootCause', 'correctiveAction', 'capaDraft', 'owner', 'dueDate', 'status', 'batchRef', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.issueType in ['Deviation', 'Complaint', 'OOS', 'CAPA']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.dateDisplay is string && data.dateDisplay.size() <= 40
+        && data.description is string && data.description.size() <= 1200
+        && data.status in ['Open', 'Under Investigation', 'CAPA Drafted', 'Closed']
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /qa_issues/{issueId} {
+      allow get: if isValidId(issueId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(issueId) && isAuthorizedStaff() && isValidQaIssue(incoming())
+        && incoming().id == issueId && incoming().createdAt == request.time;
+      allow update: if isValidId(issueId) && isAuthorizedStaff() && isValidQaIssue(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['impact', 'rootCause', 'correctiveAction', 'capaDraft', 'owner', 'dueDate', 'status', 'deleted', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    function isValidMachine(data) {
+      return data.keys().hasAll(['id', 'name', 'department', 'code', 'status', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'department', 'code', 'status', 'lastCalibration', 'nextCalibration', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.department is string && data.department.size() <= 80
+        && data.code is string && data.code.size() <= 40
+        && data.status in ['Operational', 'Cleaning', 'Maintenance', 'Calibration Due']
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /machines/{machineId} {
+      allow get: if isValidId(machineId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(machineId) && isAuthorizedStaff() && isValidMachine(incoming())
+        && incoming().id == machineId && incoming().createdAt == request.time;
+      allow update: if isValidId(machineId) && isAuthorizedStaff() && isValidMachine(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastCalibration', 'nextCalibration', 'updatedAt']));
+      allow delete: if false;
+    }
+
+    // Production Tasks
+    function isValidProdTask(data) {
+      return data.keys().hasAll(['id', 'title', 'dueDate', 'status', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'batchId', 'bmrNo', 'dueDate', 'status', 'deleted', 'orgId', 'ownerUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 220
+        && data.dueDate is string && data.dueDate.size() <= 40
+        && data.status in ['Pending', 'Done']
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /production_tasks/{taskId} {
+      allow get: if isValidId(taskId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(taskId) && isAuthorizedStaff() && isValidProdTask(incoming())
+        && incoming().id == taskId && incoming().createdAt == request.time;
+      allow update: if isValidId(taskId) && isAuthorizedStaff() && isValidProdTask(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt
+        && (isAdmin() || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dueDate', 'deleted', 'updatedAt']));
+      allow delete: if isValidId(taskId) && isAdmin() && existing().bmrNo.matches('^TRIAL-.*');
+    }
+
+    // Documents
+    function isValidDocument(data) {
+      return data.keys().hasAll(['id', 'docType', 'title', 'version', 'fileName', 'passages', 'deleted', 'orgId', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'docType', 'title', 'version', 'dateDisplay', 'fileName', 'passages', 'uploadedBy', 'deleted', 'orgId', 'ownerUid', 'createdAt'])
+        && isValidId(data.id)
+        && data.docType in ['DRAP Rule', 'Form 7', 'SOP Format', 'Pharmacopoeia', 'Guideline', 'Production History']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.version is string && data.version.size() <= 40
+        && data.fileName is string && data.fileName.size() <= 200
+        && data.passages is list && data.passages.size() <= 100
+        && (data.passages.size() == 0 || data.passages[0] is map)
+        && data.deleted is bool
+        && hasValidOrgOwnership(data)
+        && data.createdAt == request.time;
+    }
+
+    match /documents/{docId} {
+      allow get: if isValidId(docId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(docId) && isAuthorizedStaff() && isValidDocument(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isAdmin() && isValidDocument(incoming())
+        && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // AI Messages
+    function isValidAiMessage(data) {
+      return data.keys().hasAll(['id', 'department', 'role', 'text', 'model', 'orgId', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'department', 'role', 'text', 'model', 'sources', 'orgId', 'ownerUid', 'createdAt'])
+        && isValidId(data.id)
+        && data.department is string && data.department.size() <= 40
+        && data.role in ['user', 'assistant']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 8000
+        && data.model is string && data.model.size() <= 80
+        && (!('sources' in data) || (data.sources is list && data.sources.size() <= 20 && (data.sources.size() == 0 || data.sources[0] is map)))
+        && hasValidOrgOwnership(data)
+        && data.createdAt == request.time;
+    }
+
+    match /ai_messages/{msgId} {
+      allow get: if isValidId(msgId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(msgId) && isAuthorizedStaff() && isValidAiMessage(incoming()) && incoming().id == msgId;
+      allow update, delete: if false;
+    }
+
+    // Immutable Audit Log
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'tableName', 'recordId', 'action', 'userEmail', 'orgId', 'ownerUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'tableName', 'recordId', 'action', 'oldValue', 'newValue', 'reason', 'userEmail', 'userName', 'orgId', 'ownerUid', 'createdAt'])
+        && isValidId(data.id)
+        && data.tableName is string && data.tableName.size() <= 60
+        && data.recordId is string && data.recordId.size() <= 128
+        && data.action is string && data.action.size() <= 60
+        && data.userEmail is string && data.userEmail.size() <= 200
+        && hasValidOrgOwnership(data)
+        && data.createdAt == request.time;
+    }
+
+    match /audit_log/{logId} {
+      allow get: if isValidId(logId) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create: if isValidId(logId) && isAuthorizedStaff() && isValidAuditLog(incoming()) && incoming().id == logId;
+      allow update, delete: if false;
+    }
+
+    // Editable Stage Configs
+    function isValidStageConfig(data) {
+      return data.keys().hasAll(['dosageForm', 'stages', 'orgId', 'ownerUid', 'updatedAt'])
+        && data.keys().hasOnly(['dosageForm', 'stages', 'orgId', 'ownerUid', 'updatedAt'])
+        && data.dosageForm in ['Tablet', 'Capsule', 'Sachet', 'Syrup', 'Lotion', 'Drops', 'Balm']
+        && data.stages is list && data.stages.size() <= 20
+        && (data.stages.size() == 0 || data.stages[0] is map)
+        && hasValidOrgOwnership(data)
+        && data.updatedAt == request.time;
+    }
+
+    match /stage_configs/{dosageForm} {
+      allow get: if isValidId(dosageForm) && isAuthorizedStaff();
+      allow list: if isOrgResource(existing());
+      allow create, update: if isValidId(dosageForm) && isAdmin() && isValidStageConfig(incoming())
+        && incoming().dosageForm == dosageForm;
+      allow delete: if false;
+    }
+  }
+}

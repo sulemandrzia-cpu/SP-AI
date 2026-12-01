@@ -1,0 +1,346 @@
+SP AI (Sindhco Production AI): Software Specification
+Prepared for Suleman, Sindhco Nutraceuticals. Version 1.0, 28 November 2026. Status: draft for owner review.
+1. Purpose and scope
+SP AI is one web software (desktop first, phone friendly) that holds Sindhco's production, BMR, raw material, regulatory, R&D and QA work in one place, with an AI assistant that answers from Sindhco's own uploaded documents.
+The software must:
+• Track every batch from dispensing to packing as a virtual BMR, stage by stage, with live progress percent.
+• Generate each new BMR number automatically, continuing the existing BMR series, and keep a BMR Register that looks like the owner's Excel sheet.
+• Generate a print-ready BMR (Word and PDF) for any product and batch size from the library of existing BMR templates (about 100).
+• Keep the raw material record with GRN and QC numbers and link it to dispensing.
+• Plan DRAP inspection preparation as daily tasks with a completion percent, based on the AMHP Rules 2026.
+• Give R&D an AI question space and a personal task list; give QA an SOP generator, machine SOPs and an issue log.
+• Show a main dashboard with a short summary of every department. Opening a department shows its full dashboard in that department's colour theme.
+Out of scope for version 1: ERP, accounts, payroll, sales, legally binding electronic signatures, LIMS or machine integration.
+Source documents already provided by the owner: 5 sample BMRs (Kufsin Syrup, Zamicare Tablet, Uva Cran Sachet, Winto Rub Balm, HND3 Capsule); the Raw Materials 2026 Excel sheet (1,567 rows); the November 2026 production Excel sheet; the DRAP AMHP Rules 2026 nutraceutical extract (S.R.O. 2117(I)/2026, 16 November 2026, 86 pages); two RAR archives (BMRS_2026 with 100+ BMR files, Production_2026 with monthly sheets); and a reference dashboard picture.
+2. Users and roles
+Start with one user (the owner, Administrator) but design for more from day one.
+Role
+Can see and do
+Administrator
+Everything, user management, settings, backups, audit log
+Production
+Production, BMR Register (read), stage entry
+QA
+QA, BMR and SOP approval, read all batches
+Regulatory
+Regulatory, documents (read)
+R&D
+R&D, formulations (read)
+Store
+Raw Materials, dispensing lookup
+Viewer
+Read only, on assigned departments
+Each department's data is visible only to the roles allowed (database row level security). Every record stores who created it and who last changed it.
+3. Platform and architecture
+Everything must start on free tiers: no ERP, no paid hosting.
+Part
+Choice
+Notes
+Website
+Next.js (React) with Tailwind CSS
+Responsive; installable on phone as a web app (PWA)
+Hosting
+Netlify or Vercel, free plan
+Deployed from GitHub
+Database
+Supabase (PostgreSQL), free plan
+Row level security on every table
+Login
+Supabase Auth: Google sign-in and email with password
+Session timeout; optional two-factor
+Files
+Supabase Storage, private buckets
+BMR templates, generated BMRs, DRAP PDFs, SOPs, uploads
+BMR generator
+Server function that edits the Word files and converts to PDF
+Option A: Python service (python-docx and LibreOffice). Option B: Node function editing the Word XML. Phase 1 may run as a small tool on the owner's PC
+AI
+Gemini API (free key) behind an AI layer that can switch to Claude or ChatGPT
+API keys stored server side only
+Backups
+Daily automatic export to the owner's Google Drive, plus a manual Download Backup button
+Required
+Known free plan limits to plan for: Supabase pauses an unused free project after about a week and has database and storage size limits. Check current limits before launch and move to a paid plan if data must never pause.
+AI privacy: free API tiers may use submitted text to improve the provider's products, and Sindhco's formulations are confidential. The setting 'AI may read formulation data' is OFF by default. While it is OFF, formulation quantities are never sent to the AI provider. Check the provider's current terms before turning it on.
+4. Look and feel
+Match the owner's reference design (SP_AI_Pharmaceutical_Intelligence_Dashboard.png):
+• Left sidebar in dark navy: logo SP AI and Sindhco Production AI; Dashboard, Production, R&D, QA, Regulatory, Raw Materials, BMR Register, BMR and Documents, Reports and Analytics, Settings, Help and Support; footer with System Online and last sync time.
+• Top bar: global search (batches, SOPs, formulations), notification bell with count, user name and role.
+• Home: greeting by time of day with the owner's name and today's date; four gradient department cards (Production, R&D, QA, Regulatory), each with one big number, two small lines and an arrow; a Production Overview card with a donut chart and recent batches; an Alerts and Notifications card; on the right the SP AI Assistant panel with quick prompt buttons and a text box.
+• Each department page opens with a coloured banner and its own dashboard.
+Department themes (white background, coloured highlights; dark mode supported):
+Area
+Colours
+Production
+White with green (#16a34a)
+R&D
+Black with purple (#7c3aed)
+QA
+White with red (#dc2f3a) and black
+Regulatory
+White with brown (#a86b2d)
+Raw Materials
+White with blue (#2563b8)
+BMR and Documents
+White with amber (#c58a1b)
+BMR Register
+White with teal (#0e7490)
+Home and Assistant
+White with navy (#0b1740)
+Language: English only. The live software shows only real data, never dummy numbers. Dates are shown as DD-MMM-YYYY and times in 24-hour format.
+5. Global rules (data integrity)
+1.  Audit trail: every create, change, approval and generate action is logged with user, server time, old value and new value. Nothing is hard deleted; removal is a soft delete with a reason.
+2.  Completed stage records are locked. A mistake is fixed only through a Correction entry that keeps the original value, records the new value, reason, user and time, and is shown on the stage page and on the printed BMR.
+3.  Server time, not device time, is used for every timestamp.
+4.  Generated BMRs stay DRAFT until QA approves them.
+5.  BMR numbers are never reused. A cancelled BMR stays in the Register marked Void with a reason.
+6.  AI output is a suggestion. Anything that becomes a controlled document (SOP, BMR, regulatory task) needs a human to accept it. AI answers about rules must cite the document and page they came from.
+7.  Required fields are enforced and units are always shown beside numbers.
+8.  Every screen works on phone and desktop. Production stage forms must be usable on a phone on the shop floor.
+6. Modules
+6.1 Main dashboard (Home)
+• Cards: Production (batches in progress, number idle over 2 days); R&D (open tasks); QA (open issues, SOPs registered); Regulatory (percent of DRAP tasks done, days to inspection). A card opens its department.
+• Production Overview: donut chart of Completed, In progress and Pending batches with the overall progress percent in the centre, and a list of the most recent batches with percent bars.
+• Alerts and Notifications: batches idle over 2 days (reason required), next DRAP task due, pending R&D task, open QA issue, raw materials near expiry (from Phase 3).
+• The SP AI Assistant panel (section 6.9).
+6.2 Production
+The Production dashboard shows totals (batches, in progress, hold or quarantine, intermediate stock, idle), batch cards with a progress ring, a tab In-process, a tab Intermediate Stock and the Daily Production Task Manager.
+New BMR (batch creation). The user enters Product, Dosage form, Batch size with unit, and Batch number. The system generates the BMR number automatically (section 6.3), creates the batch and its own virtual BMR page, and adds a row to the BMR Register.
+Batch page (virtual BMR). The header shows product, batch number, BMR number, dosage form, batch size, unit size, pack size, status and a progress ring. Below it: a stage tracker (each stage done, current or locked), the current stage form, then the recorded stages (expandable, read only). Only the current stage can be filled and finishing it opens the next. Progress percent equals completed stages divided by total stages for that dosage form.
+Stage forms. Every stage starts with line clearance fields (done Yes or No, verified by QA, date, time). Then come the stage's own fields. The system asks the operator for times, weights, volumes and dates and calculates durations and yields. In version 1 only Date is compulsory; the administrator can mark any field as required.
+Stages by dosage form (from the owner's real BMRs; entries marked check must be confirmed against the real BMR):
+Dosage form
+Stages in order
+Tablet
+Dispensing; Preparation of Paste; Charging of Base Materials; Wet Granulation and Drying; Dry Granulation (only if required, can be marked Not required); Sieving and API Addition; Lubrication; Compression; Coating; Blistering; Packing; Yield Reconciliation
+Capsule (check)
+Dispensing; Mixing; Filling in Capsules (replaces compression); Blistering or jar filling; Packing; Yield Reconciliation
+Sachet (check)
+Dispensing; Mixing; Filling; Packing; Yield Reconciliation
+Syrup
+Dispensing; Sieving of Raw Materials; Preparation of Syrup Base; Addition of Active Ingredients; Filtration; Filling and Sealing; Printing and Packing; Yield Reconciliation
+Lotion, Drops, Balm (check)
+Dispensing; Mixing; Filling; Packing; Yield Reconciliation
+Stage field sets (all stages also get the line clearance fields):
+Stage type
+Fields asked
+Dispensing
+Date, start and end time, weighed by, checked by Production Officer, and one row per material: material, GRN number, QC number, required quantity, issued quantity (chosen from Raw Materials, section 6.5)
+Process stages (paste, base, mixing, sieving, lubrication, filtration, syrup base)
+Date, start and end time, equipment or tank, temperature, mixing time or speed, quantity or volume with unit, operator
+Wet granulation and drying
+Date, start and end time, dryer, temperature, drying time, LOD percent, weight after drying, operator
+Compression
+Date, start and end time, machine, hourly checks as repeating rows (time, average tablet weight, diameter, thickness, hardness, friability loss), tablets produced, operator
+Coating
+Date, times, pan, pre-heating, spray rate, inlet and outlet temperature, weight gain, operator
+Filling
+Date, times, machine, fill volume or weight per unit, nozzle checks for liquids, units filled, units rejected, operator
+Blistering and Packing
+Date, times, units packed, batch, Mfg and Exp printed correctly, units rejected, operator
+Yield Reconciliation
+Theoretical yield, actual yield (yield percent is calculated), packing material issued, used, rejected, returned
+The exact fields of each stage must be copied from the owner's real BMR of that product family during template onboarding (section 6.4). Field lists are stored in the database so the administrator can edit them without code.
+Status and holds. Statuses: Active, On Hold, Quarantine, Intermediate Stock, Completed, Void. Every status change needs a reason and is logged. Idle rule: if a batch that is not Completed has no stage activity for more than 2 days, the bell shows a notification and the batch page demands a reason, which is stored and shown. For Intermediate Stock the idle limit is configurable (assumption: not flagged until N days, default 30, to be confirmed).
+Intermediate stock and packing runs (tablets and capsules). After compression, filling or blistering, a batch can be stored as Intermediate Stock (granules, tablets, capsules or blisters, with quantity and storage location). Packing is later done per customer order: Create Packing Run with order reference, quantity, pack configuration and date. One batch can have many packing runs. The batch becomes Completed only when its Yield Reconciliation closes. The Intermediate Stock tab shows quantity available per batch.
+Daily Production Task Manager. A list of today's production tasks that the user adds, plus automatic ones (stage due, reason required). Each task has title, batch link, due date and status; a daily completion percent is shown.
+History import. The monthly Excel sheets (Syrup Hall and Tablet Hall daily totals) can be imported for monthly reports, and the software can export the same monthly layout.
+6.3 BMR Register and BMR number generation
+• A page that looks like the owner's master BMR Excel sheet, with the same column headings and order (the owner uploads the master sheet at first setup).
+• First setup: the system reads the BMR column, sets the series counter from the highest number found and keeps the prefix and digit count. Current numbers look like BMR-262107 (BMR-26 followed by a running number); confirm against the master sheet.
+• New BMR number = last number plus 1, produced by the database in one atomic step (a locked counter row) so two users can never get the same number. A unique constraint on BMR number is mandatory.
+• When a batch is created the BMR number is reserved and a Register row is added with product, batch number, batch size and date, plus any other columns of the owner's sheet that the system knows (dosage form, status, approved by, date approved).
+• The owner can mark a BMR as Complete (OK), as done today in the master file. This sets a locked Approved status with name and date.
+• Export to Excel in the same layout; search and filter by product, year and status.
+• Batch numbers use a prefix per product plus a running number (examples seen: KF-071, ZMC-024, UCB-060, WRB-054, HND-037; confirm). The system suggests the next batch number per product; the user may override it with a reason.
+6.4 BMR Documents and BMR Generator
+Library. Each existing BMR (Word) is uploaded once with metadata: product, dosage form, batch size and unit, unit (pack) size, revision number, effective date, licence or enlistment reference, and file. There are about 100 files. Duplicates and temporary files (names containing '- Copy' or starting with '~$') are ignored. Several sizes of one product are allowed (for example Kufsin 500 L).
+Template onboarding (once per template, with human confirmation). The system detects (a) header fields: product, batch number, batch size, unit size, pack size, BMR number, date; (b) the master formulation table; (c) the copies of the formulation in the requisition (RMS) and dispensing slip tables; (d) every place the batch size appears in text. The user confirms the mapping. A template without a confirmed mapping cannot be used by the generator.
+Command. The user fills or types: product, pack, batch size, batch number (the BMR number is automatic). Example: 'Sindhco Podina Syrup 120 ml, 500 liters'. The system then:
+1.  Finds the product's templates and picks the nearest size.
+2.  Scales it with the rules below.
+3.  Replaces the header fields: batch number, BMR number, batch size, pack size, commencement date, Mfg and Exp.
+4.  Rebuilds the requisition and dispensing slip tables from the master formula, so the three tables can never disagree.
+5.  Lists the items that need manual review.
+6.  Creates a Word file and a PDF in the same format, named like BMR_for_Kufsin_Syrup_300_liters.docx, marked DRAFT until QA approves.
+7.  Opens the virtual BMR for that batch.
+Scaling rules.
+• Liquids that state 'each X ml contains Y mg': kg = mg per 10 ml × liters ÷ 10,000. Verified on the Kufsin BMR: 70 mg per 10 ml gives 3.500 kg at 500 L and 2.100 kg at 300 L.
+• Other forms: use the per-unit column if there is one (per sachet, per gram, per tablet, per capsule); otherwise scale every quantity by new size divided by old size.
+• Pack size = batch quantity divided by unit size, rounded down. Checked on the samples: 500 L at 120 ml gives 4166 bottles (300 L gives 2500); sachet 60 kg at 5.5 g gives 10909 sachets, 1090 packs of 10; capsule 15 kg at 500 mg gives 30000 capsules, 1000 jars of 30; balm 40 kg at 20 g gives 2000; tablet 60 kg at 1 g gives 60000 tablets, 3000 packs of 20.
+• Decimals follow the template. Totals must equal the batch size within rounding; a failed check blocks generation.
+• Not scaled automatically and flagged for manual review: mixing and drying times, speeds, temperatures, overages and losses, equipment capacity (a bigger batch may need more tanks or runs), limits shown as counts, hold times, sample quantities.
+• Mfg and Exp follow the template pattern. The shelf-life rule (the samples show 24 months, for example Mfg 11-26 and Exp 10-28) must be confirmed per product. Footer effective date and revision are copied, never invented.
+Template problems found in the samples (the system must report these, never hide them). Requisition (RMS) quantities differ from the BMR formula in the Kufsin, Uva Cran and Winto Rub Balm files; the Zamicare file name says 70 kg but its header says 60 kg; date formats are inconsistent; a footer effective date reads 10-2029. During onboarding the software shows each mismatch side by side and asks which is approved. The DRAP-approved formulation (Form 7 file) is the reference.
+Output requirements. Formatting identical to the template (logo, header table, fonts, tables, page count) and no changed text except the intended fields. The PDF is produced from the same Word file. Every generation is logged with user, time, template, size and values changed. The PDF is the print version; the Word version stays editable.
+6.5 Raw Materials (Store)
+• Source: the Sindhco Raw Materials 2026 Excel sheet (1,567 rows). After fixing spelling the categories are about API 352, Excipient 527, Packing material 684 and a few rows with no category.
+• Fields per lot: category, material name, manufacturer or supplier, manufacturer batch number, GRN number (example format R/Exp/MST-260101), QC number (example format SN/QC/RM/01/003), date received, manufacturing date, expiry date, quantity received with unit, QC status (Quarantine, Pass, Rejected), QC pass date, remarks.
+• Import cleaning rules: unify category spelling; unify QC status case (PASS and pass are the same); read text dates where possible and keep the original text in a note field; ignore error text found inside cells and report it. Empty batch numbers or dates are stored as Missing and flagged. Values are never guessed.
+• Data quality report shown after import. Current sheet: 1,147 rows without manufacturer batch number, 928 rows without manufacturing or expiry date, 16 rejected lots, 45 rows with blank QC status.
+• Rules: GRN number is unique. A new lot is Quarantine until QC marks it Pass. Only lots that are Pass and not expired can be chosen in Dispensing; Rejected lots can never be issued. The list suggests the earliest expiry first (FEFO). Each dispensing issue reduces the lot balance, recorded as a transaction.
+• Traceability both ways: from a batch to every GRN and QC number used, and from a GRN to every batch that used it.
+• Near-expiry alert (default 90 days, configurable). Search by material name, GRN, QC number or supplier.
+6.6 Regulatory (DRAP)
+• Document store: DRAP AMHP Rules 2026 extract, any new DRAP guideline the owner uploads, the Form 7 file for each product and the DRAP-approved formulation of each product (formulation master, with its Form 7 reference). Every document keeps its version and date.
+• Inspection planner: the owner sets the DRAP inspection date (about 6 months away at setup, editable). The dashboard shows days remaining.
+• Task engine: the AI reads the uploaded rules and suggests tasks. Each task has title, rule or section number, page reference, evidence needed, due date (planned backwards from the inspection date), owner, status and attached evidence. Suggested tasks stay marked Suggested until the user accepts, edits or rejects them.
+• Completion percent = accepted tasks done divided by accepted tasks total (equal weight; optional weight per task). A daily view shows tasks due today, overdue tasks and the next 7 days, with a percent bar.
+• Starter tasks from the nutraceutical extract (page numbers are the original document's page numbers from its contents page; confirm against the PDF):
+Task
+Reference
+Read Chapter 2, Licensing
+Rules 5-11, pp. 10-13
+Read Chapter 3, Registration of health products
+Rules 12-15, pp. 13-15
+Check site and layout against Form 1
+p. 74
+Match licence conditions to the current licence
+Forms 4-7, p. 83
+Check registration status of every product
+Forms 8-12, pp. 87-95
+Review contract manufacturing duties
+Rules 26-28, Schedule C, pp. 21-22 and 72-73
+Check every label
+Rules 29-30, pp. 23-24
+Review storage practice
+Schedule B, pp. 69-71
+Check QC, stability, self-inspection, complaint and recall procedures
+See contents page of the extract
+Prepare the variation process
+Form 34, p. 143
+• Later cross-checks: product registration status, label contents and storage conditions compared with the rules.
+• Notice shown on the page: tasks are planning aids. The official DRAP document, and a qualified person, decide what is required.
+6.7 R&D
+• Daily question space: the owner asks questions and the assistant answers from approved sources only (pharmacopoeias, DRAP guidelines and the documents the owner uploads). Each answer names its source; if no source supports it, the answer says so.
+• Task list: tasks are decided and written by the owner (title, notes, product link, due date, status). No automatic daily percent.
+• Formulation workspace: draft formulations and trial notes, linked to the approved formulation (Form 7) of the same product, and a list of pending stability studies.
+• Dashboard: open tasks, active projects, pending studies.
+6.8 QA
+• AI chat for machine and QA questions. QA has no daily task percent.
+• SOP generator: the owner uploads the SOP format once (Word). The user enters a SOP title and optional details (department, machine, purpose). The AI drafts the SOP in that exact format. The draft opens in an editor where every section can be edited.
+• SOP register: SOP number from an automatic series, version, effective date, review date and status (Draft, Under review, Approved). QA approval locks the version; a change creates a new version. Export as Word and PDF in the owner's format.
+• Machine SOPs: operation, cleaning, maintenance and calibration SOPs linked to a machine list.
+• QA issue log: deviation, complaint, out-of-specification and CAPA entries with title, date, description, impact, root cause, action, owner, due date and status. The AI can draft a CAPA report from an entry; a person approves it.
+6.9 SP AI Assistant
+• Present as a panel on Home and as a chat inside each department. Quick prompt buttons: Generate SOP for [topic], Check DRAP new rules 2026, Show batch status, Prepare CAPA report.
+• Knowledge: uploaded documents are split into passages and searched (Supabase pgvector). Answers show the file name and page. Questions about live data (batch status, stock) are answered from database queries, never guessed.
+• Model selector: Gemini by default, Claude or ChatGPT when the owner adds a key.
+• Guardrails: never invents clause numbers, quantities or limits; says 'not found in the uploaded documents' when that is the case; separates general knowledge from document-based answers; read only for batch records (the assistant never changes batch data).
+• Conversation history is saved per department. A log of prompts is kept. The privacy setting of section 3 applies.
+6.10 Notifications
+In-app bell with count and list. Rules: batch idle over 2 days (reason needed); batch put on hold or quarantine; DRAP task due or overdue; raw material near expiry; SOP review due. Email notification is optional later.
+6.11 Reports and Settings
+• Reports: monthly production report in the layout of the owner's monthly sheet, batch summary PDF, audit log viewer, BMR Register export.
+• Settings: users and roles, AI keys and privacy switch, stage field definitions, thresholds (idle days, expiry days), backup, theme.
+7. Data model (main tables)
+Table
+Main columns
+profiles
+id, name, role, department access
+products
+id, name, dosage form, unit size, pack configuration, shelf life, batch prefix, Form 7 reference
+formulations
+id, product, version, approved by DRAP (yes or no), per-unit quantities, source file
+bmr_templates
+id, product, dosage form, batch size, unit, revision, file path, mapping (JSON), confirmed (yes or no)
+bmr_counter
+one row: prefix, digits, last number
+bmr_register
+bmr_no (unique), product, batch no, batch size, date, status, approved by, approved date, extra columns (JSON)
+batches
+id, bmr_no, product, dosage form, batch size, unit, pack size, batch no, status, created by, last activity
+batch_stages
+id, batch, stage name, order, status, data (JSON), started, completed, completed by
+stage_field_defs
+dosage form, stage, field, type, unit, required, order
+stage_corrections
+stage, field, old value, new value, reason, user, time
+batch_status_history
+batch, from, to, reason, user, time
+batch_reasons
+batch, text, user, time
+intermediate_stock
+batch, item, quantity, unit, location
+packing_runs
+batch, order ref, quantity, pack configuration, date, user
+material_lots
+category, name, supplier, mfr batch, GRN (unique), QC no, received, mfg date, exp date, quantity, unit, QC status, QC date
+material_transactions
+lot, batch, quantity, type, user, time
+documents
+id, type, title, version, file path, uploaded by, date
+reg_tasks
+title, rule ref, page, due, status, suggested or accepted, evidence files
+rnd_tasks, qa_issues
+title, notes, owner, due, status, links
+sops, sop_versions
+number, title, version, content, status, approved by, dates
+machines
+id, name, department, linked SOPs
+ai_conversations, ai_messages
+department, user, model, text, sources
+notifications
+user, type, text, read
+audit_log
+table, record, action, old, new, user, time
+settings
+key, value
+All tables have created_at, created_by, updated_at, updated_by and a soft delete flag.
+8. Non-functional requirements
+• Security: HTTPS only, row level security on every table, private file buckets, API keys never in the browser, optional two-factor login, automatic sign-out after inactivity.
+• Performance: normal pages load in under 3 seconds; BMR generation under 60 seconds.
+• Reliability: daily backup to Google Drive; restore tested monthly; nothing deleted permanently.
+• Browsers: current Chrome and Edge on PC, Chrome and Safari on phone.
+• Records: keep records for the period DRAP requires (confirm the period).
+• Accessibility: readable text sizes, sufficient contrast, keyboard use for forms.
+9. Build phases and acceptance tests
+Phase
+Content
+Accepted when
+0
+Accounts: GitHub, Supabase, Netlify, Google AI Studio
+Empty site is live and login works
+1
+Login, roles, dashboard shell with themes, Production, BMR Register
+New batch gets the next unique BMR number continuing the owner's series; stage forms save; progress percent and idle alert work; Register exports to Excel; data is the same on PC and phone
+2
+BMR library and generator
+The 5 sample BMRs scale correctly; Kufsin 500 L to 300 L matches the verified test; mismatches are reported; PDF has the same layout as the Word file
+3
+Raw Materials
+All 1,567 rows import with a data quality report; dispensing picks GRN and QC numbers; traceability works both ways
+4
+Regulatory
+Rules and Form 7 files uploaded; tasks have rule and page references; percent and countdown correct
+5
+AI assistant and R&D
+Answers cite document and page; live batch questions match the database
+6
+QA SOP generator
+A SOP generated from a title matches the owner's SOP format and can be edited, versioned and approved
+7
+Reports and staff roles
+Monthly report matches the owner's sheet; each role sees only its departments
+After every phase the owner tests with real data before the next phase starts.
+10. Decisions still needed from the owner
+1.  The master BMR Excel sheet (its columns and the exact BMR number format).
+2.  Which is the approved formula when the RMS table and the BMR table differ (Kufsin, Uva Cran, Winto Rub Balm); and the correct batch size of Zamicare (60 or 70 kg).
+3.  Stage lists for Capsule, Sachet, Lotion, Drops and Balm, copied from the real BMRs.
+4.  Syrup: the real BMR has Filling and Sealing as its own stage, while the owner described syrups as mixing and packing. Keep Filling?
+5.  Compression and similar stages: hourly readings as repeating rows, or one summary entry?
+6.  Idle rule for Intermediate Stock (suggested: flag after 30 days).
+7.  Shelf-life rule per product for Mfg and Exp dates.
+8.  Staff users and what each may see.
+9.  AI privacy: may formulation data be sent to the AI provider?
+10.  Retention period for records, and the DRAP inspection date.
+11. Prompts for the AI builder (one per phase)
+Give the AI builder this whole document first, then one prompt at a time:
+1.  Build phase 1 only: Next.js and Tailwind website with Supabase login, the sidebar, top bar and Home layout of section 4, the department themes, Production (sections 6.2 and 6.3) and the database tables for those parts, with row level security and the audit trail rules of section 5. Do not add anything from later phases.
+2.  Build phase 2: the BMR library, template onboarding screen and generator of section 6.4, tested on the five sample BMRs.
+3.  Build phase 3: Raw Materials import and dispensing links of section 6.5.
+4.  Build phase 4: Regulatory of section 6.6.
+5.  Build phase 5: the assistant of section 6.9 and R&D of section 6.7.
+6.  Build phase 6: QA of section 6.8.
+7.  Build phase 7: reports of section 6.11 and role permissions.
+After each build: run it, test against the acceptance column of section 9, and fix before moving on.
